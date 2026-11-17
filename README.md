@@ -1,23 +1,33 @@
-# 로스트아크 STOVE 런처 크래시 픽스
+# Lost Ark KR — STOVE launcher crash fix
 
 [한국어](README.md) · [English](docs/README.en.md)
 
-우분투에서 Wine으로 STOVE 런처(로스트아크 한국 클라이언트)를 실행할 때, 업데이트 확인 단계에서 아무 안내 없이 종료되는 문제를 우회합니다.
+우분투 Wine에서 STOVE 런처(로스트아크 한국 클라이언트)가 업데이트 확인 단계에서 아무 안내 없이 꺼지는 문제 우회
 
 ## 설치
 
-[Releases](../../releases/latest)에서 .deb 파일을 받아 더블클릭하면 앱 센터가 열립니다. **Install** 버튼을 누른 뒤, 앱 목록에서 STOVE (수정) 항목을 실행합니다.
+.deb 패키지로 설치하면 앱 목록에 "STOVE (수정)" 아이콘이 생기고, 이 아이콘으로 실행하면 크래시를 피해서 STOVE가 뜸.
 
-런처가 뜨면 **게임실행** 버튼을 누릅니다. 이 스크립트는 버전 번호만 맞출 뿐 패치 파일을 받지 않습니다. 실제 게임 파일은 게임실행이 실행하는 무결성 검사가 내려받습니다.
+1. [Releases](../../releases/latest)에서 .deb 파일을 받아 더블클릭
+2. 앱 센터가 열리면 Install
+3. 앱 목록에서 STOVE (수정) 실행
+4. 런처가 뜨면 게임실행 버튼 클릭
+
+이 스크립트는 크래시를 피하려고 버전 번호만 미리 맞춰 둘 뿐, 게임 패치 파일은 받지 않음. 실제 게임 파일은 게임실행 버튼을 눌렀을 때 런처의 무결성 검사가 받아 옴.
 
 ## 안 될 때
 
-STOVE 설치 위치를 찾지 못하거나 실행 직후 종료되면 폴더를 선택하는 창이 뜹니다. 한 번 선택하면 저장되어 다시 묻지 않습니다.
-
-실행 기록은 `~/.local/state/stove-launcher/stove-autofix.log`에 남습니다.
+- STOVE 설치 위치를 못 찾거나 실행 직후 꺼지면 폴더를 고르는 창이 뜸. 한 번 고르면 저장돼서 다음부터는 안 물음
+- 실행 기록은 ~/.local/state/stove-launcher/stove-autofix.log에 남음. 문제가 생기면 이 파일부터 확인
 
 ## AI 에이전트로 설치
 
-Lutris, Bottles, Flatpak Wine처럼 설치 방식이 특이하면 위 설치 방법이 맞지 않을 수 있습니다. 이 경우 [skills/stove-launcher-fix](skills/stove-launcher-fix)의 스킬을 Claude Code·Codex·Antigravity 같은 AI 코딩 에이전트에 전달하면, 실제 설치 상태를 진단해 맞춰 설치합니다. 크래시 우회 로직은 `stove-launcher.sh`를 그대로 쓰고 경로 탐지와 연결만 대신합니다.
+Lutris, Bottles, Flatpak Wine처럼 STOVE를 특이한 방식으로 설치했다면 .deb 설치가 맞지 않을 수 있음. 이럴 때는 AI 코딩 에이전트(Claude Code, Codex, Antigravity 등)에게 설치를 맡길 수 있음.
 
-에이전트에 위 폴더 링크를 주고 설치해달라고 하면 됩니다. 저장소를 미리 받아둘 필요는 없습니다.
+- 에이전트에 [skills/stove-launcher-fix](skills/stove-launcher-fix) 폴더 링크를 주고 설치해 달라고 하면 됨. 저장소를 미리 받을 필요 없음
+- 에이전트가 이 컴퓨터의 실제 설치 상태(Wine 경로, prefix, 아이콘)를 진단해서 거기에 맞춰 연결함
+- 크래시 우회 자체는 stove-launcher.sh를 그대로 쓰고, 에이전트는 경로 찾기와 연결만 대신함
+
+## 동작 방식
+
+무엇을 왜 우회하는지, 설치할 때 무엇을 바꾸는지, 설정 값은 [docs/how-it-works.md](docs/how-it-works.md)에 정리해 둠.
