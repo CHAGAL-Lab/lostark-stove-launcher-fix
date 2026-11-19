@@ -8,7 +8,7 @@ This skill installs an existing, tested workaround on the user's machine. It doe
 Find the repository root first. This skill may have been installed on its own, away from the repository. Locate the `lostark-stove-launcher-fix` repository root — the directory holding `stove-launcher.sh` and `README.md` — and work from that absolute path. If it is not present, ask the user before cloning:
 
 ```
-git clone https://github.com/07LEE/lostark-stove-launcher-fix.git
+git clone https://github.com/CHAGAL-Lab/lostark-stove-launcher-fix.git
 ```
 
 Do not reimplement the workaround. `stove-launcher.sh` already handles it: it reads the newest version number STOVE cached, writes it into the local manifest so the crashing comparison never runs, and launches the game. It also installs itself, detects the Wine prefix, and asks the user through zenity dialogs when it cannot. Your job is only to handle what that script cannot work out on its own, and then let it run. Never edit `GameManifest_45.upf` by hand and never write a replacement sync routine.

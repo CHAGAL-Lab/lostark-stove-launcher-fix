@@ -66,8 +66,8 @@ cat > "$BUILD/usr/share/metainfo/$APPID.metainfo.xml" <<EOF
     </p>
   </description>
   <launchable type="desktop-id">$APPID.desktop</launchable>
-  <url type="homepage">https://github.com/07LEE/lostark-stove-launcher-fix</url>
-  <url type="bugtracker">https://github.com/07LEE/lostark-stove-launcher-fix/issues</url>
+  <url type="homepage">https://github.com/CHAGAL-Lab/lostark-stove-launcher-fix</url>
+  <url type="bugtracker">https://github.com/CHAGAL-Lab/lostark-stove-launcher-fix/issues</url>
   <categories>
     <category>Game</category>
   </categories>
