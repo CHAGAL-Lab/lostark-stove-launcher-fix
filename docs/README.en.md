@@ -10,7 +10,7 @@ STOVE and the game are Korean software: the launcher UI, this script's notificat
 
 Download the .deb from [Releases](../../../releases/latest) and double-click it. App Center opens; press **Install**, then start STOVE launcher fix from your applications list.
 
-Once the launcher window opens, press the **게임실행** (Start Game) button. This script only pre-aligns the version number to avoid the crash; it does not download patch files. The actual game files are updated by the integrity check that 게임실행 runs.
+Once the launcher window opens, press the **게임실행** (Start Game) button. Pre-aligning the version number to avoid the crash means STOVE no longer downloads patch files, so when a patch comes out the script downloads the changed game files itself, with a notification and a progress window.
 
 ## If it does not work
 

@@ -21,10 +21,32 @@ Before it dies, though, STOVE.exe has already cached the real latest version as 
 1. Before launching, find the largest `45_<digits>.json` number in the cache folder above.
 2. Write that number into `local_version` of the local `GameManifest_45.upf`, and rewrite the `45_<n>.json` part of the file to match.
 3. STOVE concludes it is already up to date, never enters the crashing diff path, and starts normally.
-4. The actual patch is handled by the integrity check that **게임실행** (Start Game) runs in the launcher. That path works, and nothing downloads until you press it.
+4. As a side effect STOVE downloads no patch files, and neither **게임실행** (Start Game) nor the check button looks at the files on disk. Left alone, every patch leaves files missing (windows showing raw string keys, invisible avatars). So before starting STOVE the script downloads the changed files itself (see "Downloading game files" below).
 5. If the server version goes up again while STOVE is running, the script syncs once more and relaunches — at most twice per run.
 
 The first time it modifies the manifest, it copies the original to `GameManifest_45.upf.orig`; later edits go to a temporary file that is moved over the manifest atomically. Apart from those two values the file stays byte for byte identical. If the game or launcher changes the crashing code itself, the workaround may stop working.
+
+## Downloading game files
+
+The manifest STOVE fetched from the server (`45_<version>.json`) lists every game file. Each line holds an index, a kind (F/X), the path, the version the file last changed in, a chunk number, the size and the md5 of the finished file.
+
+- The whole file lives at `v<version>/<chunk>.gz` under the same folder as the manifest's `project_url`. It is plain gzip.
+- STOVE prefers delta files against the previous version (`.xd`, xdelta3) to save bandwidth and falls back to `.gz`. The script keeps it simple and always fetches `.gz`.
+
+What gets downloaded:
+
+- files changed since the last version the script brought the install to
+- files missing from disk
+- files whose size differs from the manifest
+
+How:
+
+- Each file is unpacked into a temporary folder inside the game folder (`.stove-launcher-tmp`) and moved into place only if its md5 matches. On a mismatch the existing file is left alone.
+- When everything succeeds the version is written to `.stove-launcher-patched` in the game folder. If anything fails it is not written, so the next launch tries again.
+- Nothing is touched while the game is running. If disk space is short it only shows a notification.
+- Paths are matched case-insensitively, like Wine does.
+- STOVE's install record (`combinedata_manifest/cacheii.db`) is not edited. Start Game does not read it, and STOVE's repair button rebuilds it from the disk.
+- Set `STOVE_SELF_PATCH=0` to turn this off.
 
 ## What the installer does
 
@@ -52,6 +74,9 @@ Precedence: a value exported in your shell > `~/.config/stove-launcher/env` > th
 | `STOVE_GAME_MANIFEST` | `<prefix>/drive_c/ProgramData/Smilegate/Games/LOSTARK/combinedata_manifest/GameManifest_45.upf` | Local manifest |
 | `STOVE_GM_CACHE_DIR` | `<prefix>/drive_c/users/<user>/AppData/Local/STOVE/GameManifest` | Where STOVE caches the newest version |
 | `STOVE_NVIDIA_PRIME` | auto-detected | NVIDIA PRIME offload. `1` if an NVIDIA driver is present, else `0` |
+| `STOVE_SELF_PATCH` | `1` | Download game files. `0` turns it off |
+| `STOVE_GAME_DIR` | parent of the manifest folder (`…/Games/LOSTARK`) | Game install folder |
+| `STOVE_PATCH_CDN` | folder of the manifest's `project_url` | Where patch files are fetched from |
 | `STOVE_LOG_FILE` | `~/.local/state/stove-launcher/stove-autofix.log` | Log file |
 | `STOVE_LAUNCHER_CONFIG` | `~/.config/stove-launcher/env` | Config file |
 
@@ -62,7 +87,7 @@ Adjust things through these variables rather than editing `stove-launcher.sh`, w
 - Single-instance guard: click the icon several times and only the first run gets through; the rest show `이미 실행 중입니다` ("already running") and exit. If you see that when nothing is running, flock (from util-linux) is probably missing.
 - STOVE discovery: if the default prefix has no STOVE, it looks for `STOVE.exe` under `~/.wine*`, `~/Games/*`, and Lutris, Bottles and Flatpak Wine locations. If none is found it asks with zenity and saves the answer to the config file.
 - Wine build picker: with `STOVE_WINE_DIR` unset, if STOVE exits within 8 seconds a dialog offers to pick another Wine build and saves it.
-- No runtime dependency: the manifest is edited with sed, so no Python or jq is needed.
+- No extra runtime dependency: manifests are handled with sed and awk and files are fetched with curl, gzip and md5sum, so no Python or jq is needed.
 
 ## Windows user folder detection
 

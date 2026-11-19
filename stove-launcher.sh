@@ -3,7 +3,8 @@
 #
 # 하는 일: STOVE를 켜기 전에 로컬 매니페스트(GameManifest_45.upf)의 local_version을
 # STOVE가 캐시해둔 최신 버전 번호로 맞춰 써서, 버전 비교 중 죽는 코드 경로를 건너뛴다.
-# 실제 게임 파일 업데이트는 런처의 "게임실행" 버튼이 도는 무결성 검사가 처리한다.
+# 그러면 STOVE는 패치 파일을 받지 않으므로, 올린 버전만큼 바뀐 게임 파일은 이 스크립트가
+# 서버 매니페스트를 보고 CDN에서 직접 받아 md5를 확인한 뒤 교체한다.
 #
 # 이 파일은 설치 프로그램을 겸한다: 설치된 위치가 아닌 곳(다운로드 폴더 등)에서 실행하면
 # 기존 STOVE 런처를 찾아 백업한 뒤 자기 자신을 그 자리에 복사하고 종료하고,
@@ -21,10 +22,13 @@
 #   STOVE_GM_CACHE_DIR   STOVE가 최신 버전 정보를 캐시하는 폴더.
 #                        기본: <prefix>/drive_c/users/<사용자>/AppData/Local/STOVE/GameManifest
 #   STOVE_NVIDIA_PRIME   NVIDIA PRIME 오프로드 사용(1/0). 기본: NVIDIA 있으면 1, 없으면 0
+#   STOVE_SELF_PATCH     게임 파일 직접 받기(1/0). 기본: 1
+#   STOVE_GAME_DIR       게임 설치 폴더. 기본: 매니페스트 폴더의 상위(…/Games/LOSTARK)
+#   STOVE_PATCH_CDN      패치 파일 주소. 기본: 매니페스트의 project_url 폴더
 #   STOVE_LOG_FILE       로그 파일. 기본: ~/.local/state/stove-launcher/stove-autofix.log
 #   STOVE_LAUNCHER_CONFIG  설정 파일 자체의 경로. 기본: ~/.config/stove-launcher/env
 #
-# 필요한 것: bash, wine. (python 등 추가 의존성 없음)
+# 필요한 것: bash, wine, curl, gzip, awk, md5sum. (python 등 추가 의존성 없음)
 
 set -u
 
@@ -401,6 +405,9 @@ else
     GM_CACHE_DIR="$STOVE_GM_CACHE_DIR"
 fi
 
+GAME_DIR="${STOVE_GAME_DIR:-$(dirname "$(dirname "$GAME_MANIFEST")")}"
+PATCH_STATE="$GAME_DIR/.stove-launcher-patched"
+
 LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/stove-launcher-${USER:-$(id -u)}.lock"
 
 if [ -z "$WINE_BIN" ] || [ ! -x "$WINE_BIN" ]; then
@@ -466,6 +473,127 @@ sync_local_version() {
     fi
 }
 
+manifest_local_version() {
+    sed -n 's/.*"local_version"[[:space:]]*:[[:space:]]*\([0-9]\{1,\}\).*/\1/p' "$GAME_MANIFEST" 2>/dev/null | head -n1
+}
+
+# 버전 번호만 올리면 STOVE는 패치 파일을 받지 않고, 게임실행 버튼도 파일을 확인하지 않는다.
+# 그래서 버전을 올린 만큼의 파일은 여기서 직접 받는다. 서버 매니페스트(45_<버전>.json)의
+# 각 줄은 "번호 | F/X | 경로 | 버전 | 조각 | gz/xd | 크기 | 압축크기 | md5 | ..." 형식이고,
+# 파일 전체는 <CDN>/v<버전>/<조각>.gz(일반 gzip)에 있다. .xd는 이전 버전 파일 기준 xdelta라
+# 쓰지 않고 항상 .gz를 받는다.
+#
+# 받을 대상: 마지막으로 맞춘 버전(PATCH_STATE) 이후에 바뀐 파일, 디스크에 없는 파일,
+# 크기가 다른 파일. 다 받으면 PATCH_STATE에 버전을 적고, 하나라도 실패하면 적지 않아서
+# 다음 실행 때 다시 시도한다.
+patch_game_files() {
+    [ "${STOVE_SELF_PATCH:-1}" = "1" ] || return 0
+    [ -f "$GAME_MANIFEST" ] && [ -d "$GAME_DIR" ] || return 0
+
+    local target from server_manifest
+    target="$(manifest_local_version)"
+    [ -n "$target" ] || return 0
+    from="$(cat "$PATCH_STATE" 2>/dev/null)"
+    case "$from" in ''|*[!0-9]*) from="${1:-$target}" ;; esac
+    if [ -f "$PATCH_STATE" ] && [ "$from" -ge "$target" ]; then
+        return 0
+    fi
+
+    server_manifest="$GM_CACHE_DIR/45_$target.json"
+    if [ ! -f "$server_manifest" ]; then
+        log "patch: $server_manifest not found, skipping"
+        return 0
+    fi
+
+    # 게임이 파일을 열고 있을 때 바꾸면 안 된다.
+    if pgrep -if 'lostark\.exe' >/dev/null 2>&1; then
+        log "patch: game is running, skipping"
+        return 0
+    fi
+
+    local cdn
+    cdn="${STOVE_PATCH_CDN:-$(sed -n 's/.*"project_url"[[:space:]]*:[[:space:]]*"\([^"]*\)\/[^/"]*".*/\1/p' "$GAME_MANIFEST" | head -n1)}"
+    [ -n "$cdn" ] || cdn="http://la.cdn.stovegame.net/stove/live/game/dpms_45"
+
+    local work="$GAME_DIR/.stove-launcher-tmp" list
+    mkdir -p "$work" || { log "patch: cannot create $work"; return 1; }
+    list="$work/list"
+
+    # Wine은 대소문자를 구분하지 않으니 디스크 경로는 소문자로 맞춰 대조한다.
+    # 결과 한 줄: 버전<TAB>조각<TAB>크기<TAB>md5<TAB>매니페스트 경로<TAB>디스크 경로(없으면 빈칸)
+    ( cd "$GAME_DIR" && find . -type f -not -path './.stove-launcher-tmp/*' -printf '/%P\t%s\n' ) \
+        | awk -F'\t' -v from="$from" '
+            NR == FNR { k = tolower($1); disk[k] = $1; size[k] = $2; next }
+            /^[[:space:]]*"[0-9]+ \| [FX] \|/ {
+                line = $0
+                sub(/^[[:space:]]*"/, "", line); sub(/",?[[:space:]]*$/, "", line)
+                n = split(line, f, "|")
+                if (n < 9) next
+                for (i = 1; i <= n; i++) gsub(/^ +| +$/, "", f[i])
+                k = tolower(f[3])
+                if ((k in disk) && size[k] == f[7] && f[4] + 0 <= from + 0) next
+                printf "%s\t%s\t%s\t%s\t%s\t%s\n", f[4], f[5], f[7], tolower(f[9]), f[3], (k in disk) ? disk[k] : ""
+            }' - FS='\n' "$server_manifest" > "$list"
+
+    local count total_bytes
+    count="$(wc -l < "$list")"
+    total_bytes="$(awk -F'\t' '{ s += $3 } END { printf "%d", s }' "$list")"
+    if [ "$count" -eq 0 ]; then
+        echo "$target" > "$PATCH_STATE"
+        rm -rf "$work"
+        log "patch: files already match $target"
+        return 0
+    fi
+    log "patch: $count files ($((total_bytes / 1048576)) MB) to update, $from -> $target"
+
+    local avail
+    avail="$(df -P -B1 "$GAME_DIR" | awk 'NR == 2 { print $4 }')"
+    if [ -n "$avail" ] && [ "$avail" -lt "$((total_bytes + 1073741824))" ]; then
+        log "patch: not enough disk space ($avail bytes free)"
+        notify critical "STOVE 런처" "게임 패치에 필요한 디스크 공간이 부족합니다."
+        return 1
+    fi
+
+    notify normal "STOVE 런처" "게임 패치 파일 ${count}개를 받는 중입니다 ($((total_bytes / 1048576)) MB)."
+
+    local failed=0 done_bytes=0 i=0 ver chunk fsize md5 mpath dpath dest tmp
+    while IFS=$'\t' read -r ver chunk fsize md5 mpath dpath; do
+        i=$((i + 1))
+        dest="$GAME_DIR${dpath:-$mpath}"
+        tmp="$work/$ver.$chunk"
+        if curl -fsS --retry 3 --connect-timeout 20 -o "$tmp.gz" "$cdn/v$ver/$chunk.gz" 2>>"$LOG_FILE" \
+           && gzip -dc "$tmp.gz" > "$tmp" 2>>"$LOG_FILE" \
+           && [ "$(md5sum < "$tmp" | cut -c1-32)" = "$md5" ] \
+           && mkdir -p "$(dirname "$dest")" && mv -f "$tmp" "$dest"; then
+            :
+        else
+            failed=$((failed + 1))
+            log "patch: failed $mpath (v$ver/$chunk.gz)"
+        fi
+        rm -f "$tmp" "$tmp.gz"
+        done_bytes=$((done_bytes + fsize))
+        echo "$((done_bytes * 100 / (total_bytes > 0 ? total_bytes : 1)))"
+        echo "# 게임 패치 파일 받는 중 ($i/$count)"
+    done < "$list" > >(
+        if command -v zenity >/dev/null 2>&1; then
+            zenity --progress --title="STOVE 런처" --text="게임 패치 파일 받는 중" \
+                --auto-close --no-cancel >/dev/null 2>&1 9>&-
+        else
+            cat > /dev/null
+        fi
+    )
+
+    rm -rf "$work"
+    if [ "$failed" -gt 0 ]; then
+        log "patch: $failed of $count files failed, will retry next launch"
+        notify critical "STOVE 런처" "게임 패치 파일 ${failed}개를 받지 못했습니다. 다음 실행 때 다시 시도합니다."
+        return 1
+    fi
+    echo "$target" > "$PATCH_STATE"
+    log "patch: updated $count files to $target"
+    notify normal "STOVE 런처" "게임 패치 파일 ${count}개를 받았습니다."
+}
+
 if [ ! -d "$STOVE_DIR" ]; then
     echo "STOVE_DIR($STOVE_DIR)을 찾을 수 없습니다. WINEPREFIX 설정을 확인하세요." >&2
     log "STOVE_DIR not found: $STOVE_DIR"
@@ -487,8 +615,10 @@ pgrep -f 'STOVE\.exe' >/dev/null 2>&1 && already_running=1
 max_attempts=2
 shortest_run=99999
 for attempt in $(seq 1 "$max_attempts"); do
+    pre_version="$(manifest_local_version)"
     sync_result="$(sync_local_version)"
     [ -n "$sync_result" ] && log "attempt $attempt: $sync_result"
+    [ "$already_running" = "0" ] && patch_game_files "$pre_version"
 
     log "attempt $attempt: launching STOVE.exe"
     run_start=$SECONDS

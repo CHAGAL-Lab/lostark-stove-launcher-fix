@@ -45,7 +45,7 @@ Run the repository's `stove-launcher.sh`. Do not write a new script.
 ## 3. Verify
 
 - Check the log (`~/.local/state/stove-launcher/stove-autofix.log`) for a line like `synced local_version 1234 -> 1237`, which shows the workaround ran.
-- With the user's agreement, launch STOVE once and watch it come up. Tell them to press **게임실행** (the Start Game button) — that is what downloads the actual patch.
+- With the user's agreement, launch STOVE once and watch it come up. Tell them to press **게임실행** (the Start Game button). On a patch day the script downloads the changed game files before STOVE opens; the log shows `patch: updated N files to <version>`.
 - Report what changed, including where the backup went.
 
 ## Cautions
