@@ -42,7 +42,8 @@ What gets downloaded:
 How:
 
 - Each file is unpacked into a temporary folder inside the game folder (`.stove-launcher-tmp`) and moved into place only if its md5 matches. On a mismatch the existing file is left alone.
-- When everything succeeds the version is written to `.stove-launcher-patched` in the game folder. If anything fails it is not written, so the next launch tries again.
+- Each file that downloads and passes its md5 check is recorded in `.stove-launcher-patched.done.<version>`, and the next launch skips recorded files and resumes. Dropped connections are retried by curl several times.
+- When everything succeeds the version is written to `.stove-launcher-patched` in the game folder and the resume record is deleted. If anything fails it is not written, so the next launch retries only what is left.
 - Nothing is touched while the game is running. If disk space is short it only shows a notification.
 - Paths are matched case-insensitively, like Wine does.
 - STOVE's install record (`combinedata_manifest/cacheii.db`) is not edited. Start Game does not read it, and STOVE's repair button rebuilds it from the disk.

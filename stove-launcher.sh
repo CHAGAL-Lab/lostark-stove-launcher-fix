@@ -515,7 +515,7 @@ patch_game_files() {
     cdn="${STOVE_PATCH_CDN:-$(sed -n 's/.*"project_url"[[:space:]]*:[[:space:]]*"\([^"]*\)\/[^/"]*".*/\1/p' "$GAME_MANIFEST" | head -n1)}"
     [ -n "$cdn" ] || cdn="http://la.cdn.stovegame.net/stove/live/game/dpms_45"
 
-    local work="$GAME_DIR/.stove-launcher-tmp" list
+    local work="$GAME_DIR/.stove-launcher-tmp" list done_file
     mkdir -p "$work" || { log "patch: cannot create $work"; return 1; }
     list="$work/list"
 
@@ -534,6 +534,14 @@ patch_game_files() {
                 if ((k in disk) && size[k] == f[7] && f[4] + 0 <= from + 0) next
                 printf "%s\t%s\t%s\t%s\t%s\t%s\n", f[4], f[5], f[7], tolower(f[9]), f[3], (k in disk) ? disk[k] : ""
             }' - FS='\n' "$server_manifest" > "$list"
+
+    # 이미 받아 md5까지 확인한 파일(버전.조각)은 건너뛴다. 실패 뒤 다시 켜도 처음부터 받지 않게 한다.
+    # 디스크에 없는 파일(dpath 빈칸)은 기록이 있어도 다시 받는다.
+    done_file="$PATCH_STATE.done.$target"
+    if [ -s "$done_file" ]; then
+        awk -F'\t' 'NR == FNR { d[$1] = 1; next } !($6 != "" && ($1 "." $2) in d)' "$done_file" "$list" > "$list.new" \
+            && mv -f "$list.new" "$list"
+    fi
 
     local count total_bytes
     count="$(wc -l < "$list")"
@@ -561,11 +569,11 @@ patch_game_files() {
         i=$((i + 1))
         dest="$GAME_DIR${dpath:-$mpath}"
         tmp="$work/$ver.$chunk"
-        if curl -fsS --retry 3 --connect-timeout 20 -o "$tmp.gz" "$cdn/v$ver/$chunk.gz" 2>>"$LOG_FILE" \
+        if curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 20 -o "$tmp.gz" "$cdn/v$ver/$chunk.gz" 2>>"$LOG_FILE" \
            && gzip -dc "$tmp.gz" > "$tmp" 2>>"$LOG_FILE" \
            && [ "$(md5sum < "$tmp" | cut -c1-32)" = "$md5" ] \
            && mkdir -p "$(dirname "$dest")" && mv -f "$tmp" "$dest"; then
-            :
+            echo "$ver.$chunk" >> "$done_file"
         else
             failed=$((failed + 1))
             log "patch: failed $mpath (v$ver/$chunk.gz)"
@@ -590,6 +598,7 @@ patch_game_files() {
         return 1
     fi
     echo "$target" > "$PATCH_STATE"
+    rm -f "$PATCH_STATE".done.*
     log "patch: updated $count files to $target"
     notify normal "STOVE 런처" "게임 패치 파일 ${count}개를 받았습니다."
 }
