@@ -43,7 +43,7 @@ How:
 
 - A file whose md5 on disk already matches the manifest is not downloaded. Many files get a new version with the same content.
 - Each file is unpacked into a temporary folder inside the game folder (`.stove-launcher-tmp`) and moved into place only if its md5 matches. On a mismatch the existing file is left alone.
-- Each file that downloads and passes its md5 check is recorded in `.stove-launcher-patched.done.<version>`, and the next launch skips recorded files and resumes. Dropped connections are retried by curl several times.
+- Each file that downloads and passes its md5 check is recorded in `.stove-launcher-patched.done.<version>`, and the next launch skips recorded files and resumes. curl retries dropped connections, and ones below 10 KB/s for 30 seconds, several times.
 - When everything succeeds the version is written to `.stove-launcher-patched` in the game folder and the resume record is deleted. If anything fails it is not written, so the next launch retries only what is left.
 - Nothing is touched while the game is running. If disk space is short it only shows a notification.
 - Paths are matched case-insensitively, like Wine does.

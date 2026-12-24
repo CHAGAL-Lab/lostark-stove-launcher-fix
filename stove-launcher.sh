@@ -572,7 +572,7 @@ patch_game_files() {
         # 버전만 오르고 내용이 같은 파일이 많아, 받기 전에 디스크 파일의 md5를 먼저 본다.
         if [ -n "$dpath" ] && [ "$(md5sum < "$dest" | cut -c1-32)" = "$md5" ]; then
             echo "$ver.$chunk" >> "$done_file"
-        elif curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 20 -o "$tmp.gz" "$cdn/v$ver/$chunk.gz" 2>>"$LOG_FILE" \
+        elif curl -fsS --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 20 --speed-limit 10240 --speed-time 30 -o "$tmp.gz" "$cdn/v$ver/$chunk.gz" 2>>"$LOG_FILE" \
            && gzip -dc "$tmp.gz" > "$tmp" 2>>"$LOG_FILE" \
            && [ "$(md5sum < "$tmp" | cut -c1-32)" = "$md5" ] \
            && mkdir -p "$(dirname "$dest")" && mv -f "$tmp" "$dest"; then
